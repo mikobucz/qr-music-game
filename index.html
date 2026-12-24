@@ -297,9 +297,7 @@ const startSec = Math.max(0, parseInt(params.get("s") || "0", 10) || 0);
 const rawEnd = parseInt(params.get("e") || "", 10);
 const endSec = (!isNaN(rawEnd) && rawEnd > startSec) ? rawEnd : startSec + 30;
 const duration = Math.max(1, endSec - startSec);
-const cardId = (params.get("id") || "").trim();
 
-const cardBadge = document.getElementById("cardBadge");
 const headline = document.getElementById("headline");
 const statusText = document.getElementById("statusText");
 const playerArea = document.getElementById("playerArea");
@@ -310,10 +308,6 @@ const progressFill = document.getElementById("progressFill");
 const curTimeEl = document.getElementById("curTime");
 const totTimeEl = document.getElementById("totTime");
 const errorBox = document.getElementById("errorBox");
-
-if (cardId) {
-  cardBadge.textContent = "KARTA #" + cardId.padStart(2, "0");
-}
 
 function fmt(sec) {
   sec = Math.max(0, Math.floor(sec));
