@@ -224,20 +224,31 @@
     cursor: pointer;
   }
 
-  /* Hidden YouTube player kept rendered (non-zero size) so mobile browsers allow playback without leaking title/cover */
+  /* Hidden YouTube player kept INSIDE viewport behind opaque backdrop so mobile browsers don't throttle it */
   #yt-cover {
     position: fixed;
-    left: -9999px;
-    top: 0;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
     width: 240px;
     height: 180px;
-    opacity: 0.001;
+    z-index: 1;
     pointer-events: none;
     overflow: hidden;
+  }
+  #backdrop {
+    position: fixed;
+    inset: 0;
+    background: radial-gradient(circle at top, #1f1b38 0%, var(--bg) 55%);
+    z-index: 2;
+    pointer-events: none;
   }
 </style>
 </head>
 <body>
+
+<div id="yt-cover"></div>
+<div id="backdrop"></div>
 
 <div class="wrap">
   <div class="badge" id="cardBadge">HITSTER PLAYER</div>
@@ -278,8 +289,6 @@
   <div class="scanner-msg" id="scannerMsg">Skieruj aparat na kod QR karty…</div>
   <button class="scanner-close" id="scannerClose">Zamknij</button>
 </div>
-
-<div id="yt-cover"><div id="yt-player"></div></div>
 
 <script>
 const params = new URLSearchParams(window.location.search);
@@ -332,15 +341,41 @@ if (!videoId) {
 
 const metaLine = document.getElementById("metaLine");
 if (videoId) {
-  metaLine.textContent = "v3 • " + fmt(startSec) + "–" + fmt(endSec);
+  metaLine.textContent = "v4 • " + fmt(startSec) + "–" + fmt(endSec);
 } else {
-  metaLine.textContent = "v3";
+  metaLine.textContent = "v4";
+}
+
+// Mount real iframe directly with start/end baked into YouTube's embed URL (much more reliable on mobile)
+if (videoId) {
+  const cover = document.getElementById("yt-cover");
+  const iframe = document.createElement("iframe");
+  iframe.id = "yt-iframe";
+  iframe.width = "240";
+  iframe.height = "180";
+  iframe.allow = "autoplay; encrypted-media; picture-in-picture";
+  iframe.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+  iframe.style.border = "0";
+  const qs = new URLSearchParams({
+    enablejsapi: "1",
+    start: String(startSec),
+    end: String(endSec),
+    playsinline: "1",
+    controls: "0",
+    rel: "0",
+    modestbranding: "1",
+    iv_load_policy: "3",
+    origin: window.location.origin
+  });
+  iframe.src = "https://www.youtube.com/embed/" + encodeURIComponent(videoId) + "?" + qs.toString();
+  cover.appendChild(iframe);
 }
 
 let player = null;
 let ready = false;
 let isPlaying = false;
 let timer = null;
+let hasStarted = false;
 let needsSeek = startSec > 0;
 let lastSeekAt = 0;
 let seekAttempts = 0;
@@ -380,6 +415,7 @@ function updateProgress() {
   if (!player || !ready) return;
   let t = 0;
   try { t = player.getCurrentTime() || 0; } catch (e) { return; }
+  metaLine.textContent = "v4 • " + fmt(startSec) + "–" + fmt(endSec) + " • yt:" + fmt(t);
 
   if (forceSeekIfNeeded(t)) {
     return;
@@ -403,68 +439,46 @@ function updateProgress() {
   }
 }
 
-function startClipFrom(sec) {
+function restartClip() {
   if (!player || !ready) return;
   errorBox.style.display = "none";
-  needsSeek = sec > 0;
+  progressFill.style.width = "0%";
+  curTimeEl.textContent = "0:00";
+  needsSeek = startSec > 0;
   lastSeekAt = 0;
   seekAttempts = 0;
   if (needsSeek) {
     try { player.mute(); } catch (e) {}
-    statusText.textContent = "Przewijam do " + fmt(sec) + "…";
+    statusText.textContent = "Przewijam do " + fmt(startSec) + "…";
   } else {
     unmuteSafe();
   }
-  try {
-    player.loadVideoById({
-      videoId: videoId,
-      startSeconds: sec,
-      endSeconds: endSec
-    });
-  } catch (e) {
-    player.seekTo(sec, true);
-    player.playVideo();
-  }
+  try { player.seekTo(startSec, true); } catch (e) {}
+  try { player.playVideo(); } catch (e) {}
 }
 
 window.onYouTubeIframeAPIReady = function () {
   if (!videoId) return;
-  player = new YT.Player("yt-player", {
-    width: "240",
-    height: "180",
-    playerVars: {
-      autoplay: 0,
-      controls: 0,
-      disablekb: 1,
-      fs: 0,
-      modestbranding: 1,
-      rel: 0,
-      playsinline: 1,
-      start: startSec,
-      end: endSec
-    },
+  player = new YT.Player("yt-iframe", {
     events: {
       onReady: function () {
         ready = true;
         playBtn.disabled = false;
         restartBtn.disabled = false;
-        try {
-          if (startSec > 0) player.mute();
-          player.cueVideoById({
-            videoId: videoId,
-            startSeconds: startSec,
-            endSeconds: endSec
-          });
-        } catch (e) {}
+        if (startSec > 0) {
+          try { player.mute(); } catch (e) {}
+        }
         statusText.textContent = "Gotowe! Kliknij ▶ żeby puścić fragment.";
       },
       onStateChange: function (e) {
         if (e.data === YT.PlayerState.PLAYING) {
+          hasStarted = true;
           isPlaying = true;
           playBtn.textContent = "❚❚";
           playBtn.classList.add("playing");
           let t = 0;
           try { t = player.getCurrentTime() || 0; } catch (err) {}
+          metaLine.textContent = "v4 • " + fmt(startSec) + "–" + fmt(endSec) + " • yt:" + fmt(t);
           if (!forceSeekIfNeeded(t)) {
             statusText.textContent = "Gra fragment…";
           }
@@ -514,24 +528,28 @@ playBtn.addEventListener("click", function () {
   if (!player || !ready) return;
   if (isPlaying) {
     player.pauseVideo();
-  } else {
-    let t = startSec;
-    try { t = player.getCurrentTime(); } catch (e) {}
-    if (t < startSec || t >= endSec - 0.5) {
-      progressFill.style.width = "0%";
-      curTimeEl.textContent = "0:00";
-      startClipFrom(startSec);
-    } else {
-      player.playVideo();
+    return;
+  }
+  if (!hasStarted) {
+    // First play: let YouTube honor the iframe's baked-in start= parameter directly inside user gesture
+    if (startSec > 0) {
+      try { player.mute(); } catch (e) {}
+      statusText.textContent = "Przewijam do " + fmt(startSec) + "…";
     }
+    player.playVideo();
+    return;
+  }
+  let t = startSec;
+  try { t = player.getCurrentTime(); } catch (e) {}
+  if (t < startSec - 1 || t >= endSec - 0.5) {
+    restartClip();
+  } else {
+    player.playVideo();
   }
 });
 
 restartBtn.addEventListener("click", function () {
-  if (!player || !ready) return;
-  progressFill.style.width = "0%";
-  curTimeEl.textContent = "0:00";
-  startClipFrom(startSec);
+  restartClip();
 });
 
 // ---- Built-in QR scanner (BarcodeDetector + jsQR fallback for iOS Safari) ----
