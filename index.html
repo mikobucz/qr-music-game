@@ -1,0 +1,368 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Hitster Player</title>
+<style>
+  :root {
+    --bg: #0f1016;
+    --card: #1a1c26;
+    --border: #2c2f40;
+    --text: #f4f4f8;
+    --muted: #9a9fb5;
+    --accent: #e11d48;
+    --accent-2: #f97316;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: radial-gradient(circle at top, #1f1b38 0%, var(--bg) 55%);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .wrap {
+    width: 100%;
+    max-width: 390px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 28px;
+    padding: 32px 24px 28px;
+    text-align: center;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.45);
+    position: relative;
+    z-index: 5;
+  }
+  .badge {
+    display: inline-block;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.07);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    margin-bottom: 18px;
+  }
+  h1 {
+    margin: 0 0 6px;
+    font-size: 24px;
+    font-weight: 800;
+    letter-spacing: -0.3px;
+  }
+  .sub {
+    margin: 0 0 28px;
+    font-size: 14px;
+    color: var(--muted);
+    min-height: 20px;
+  }
+  .play-btn {
+    width: 148px;
+    height: 148px;
+    border-radius: 50%;
+    border: none;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    color: #fff;
+    font-size: 46px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    box-shadow: 0 14px 36px rgba(225, 29, 72, 0.38);
+    transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.2s ease;
+    margin-bottom: 24px;
+  }
+  .play-btn:active { transform: scale(0.95); }
+  .play-btn:disabled {
+    opacity: 0.45;
+    cursor: default;
+    box-shadow: none;
+  }
+  .play-btn.playing {
+    box-shadow: 0 0 0 10px rgba(225, 29, 72, 0.16), 0 14px 36px rgba(225, 29, 72, 0.42);
+  }
+  .progress-track {
+    width: 100%;
+    height: 8px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.1);
+    overflow: hidden;
+    margin-bottom: 8px;
+  }
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2));
+    border-radius: 999px;
+    transition: width 0.18s linear;
+  }
+  .times {
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+    margin-bottom: 22px;
+  }
+  .actions {
+    display: flex;
+    gap: 10px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+  .sec-btn {
+    border: 1px solid var(--border);
+    background: rgba(255,255,255,0.05);
+    color: var(--text);
+    padding: 11px 16px;
+    border-radius: 12px;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+    text-decoration: none;
+  }
+  .sec-btn:active { transform: scale(0.97); }
+  .hint {
+    margin-top: 22px;
+    font-size: 12px;
+    color: #6f7590;
+    line-height: 1.45;
+  }
+  .error-box {
+    display: none;
+    margin-top: 16px;
+    padding: 14px;
+    border-radius: 14px;
+    background: rgba(220, 38, 38, 0.14);
+    border: 1px solid rgba(220, 38, 38, 0.35);
+    font-size: 13px;
+    color: #fecaca;
+    line-height: 1.45;
+  }
+  .error-box a {
+    color: #fff;
+    font-weight: 700;
+  }
+  /* Hidden YouTube player kept rendered (non-zero size) so mobile browsers allow playback without leaking title/cover */
+  #yt-cover {
+    position: fixed;
+    left: -9999px;
+    top: 0;
+    width: 240px;
+    height: 180px;
+    opacity: 0.001;
+    pointer-events: none;
+    overflow: hidden;
+  }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <div class="badge" id="cardBadge">HITSTER PLAYER</div>
+  <h1 id="headline">Zgadnij utwór!</h1>
+  <p class="sub" id="statusText">Ładowanie odtwarzacza…</p>
+
+  <button class="play-btn" id="playBtn" disabled aria-label="Odtwórz lub zatrzymaj">▶</button>
+
+  <div class="progress-track">
+    <div class="progress-fill" id="progressFill"></div>
+  </div>
+  <div class="times">
+    <span id="curTime">0:00</span>
+    <span id="totTime">0:30</span>
+  </div>
+
+  <div class="actions">
+    <button class="sec-btn" id="restartBtn" disabled>↻ Od początku fragmentu</button>
+  </div>
+
+  <div class="error-box" id="errorBox"></div>
+
+  <div class="hint" id="hintText">
+    Bez spoilerów — tytuł i rok są ukryte.<br>
+    Następną kartę zeskanuj zwykłym aparatem w telefonie.
+  </div>
+</div>
+
+<div id="yt-cover"><div id="yt-player"></div></div>
+
+<script>
+const params = new URLSearchParams(window.location.search);
+const videoId = (params.get("v") || "").trim();
+const startSec = Math.max(0, parseInt(params.get("s") || "0", 10) || 0);
+const rawEnd = parseInt(params.get("e") || "", 10);
+const endSec = (!isNaN(rawEnd) && rawEnd > startSec) ? rawEnd : startSec + 30;
+const duration = Math.max(1, endSec - startSec);
+const cardId = (params.get("id") || "").trim();
+
+const cardBadge = document.getElementById("cardBadge");
+const headline = document.getElementById("headline");
+const statusText = document.getElementById("statusText");
+const playBtn = document.getElementById("playBtn");
+const restartBtn = document.getElementById("restartBtn");
+const progressFill = document.getElementById("progressFill");
+const curTimeEl = document.getElementById("curTime");
+const totTimeEl = document.getElementById("totTime");
+const errorBox = document.getElementById("errorBox");
+
+if (cardId) {
+  cardBadge.textContent = "KARTA #" + cardId.padStart(2, "0");
+}
+
+function fmt(sec) {
+  sec = Math.max(0, Math.floor(sec));
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return m + ":" + String(s).padStart(2, "0");
+}
+
+totTimeEl.textContent = fmt(duration);
+
+if (!videoId) {
+  headline.textContent = "Brak linku karty";
+  statusText.textContent = "Zeskanuj kod QR karty, żeby uruchomić utwór.";
+} else {
+  const tag = document.createElement("script");
+  tag.src = "https://www.youtube.com/iframe_api";
+  document.head.appendChild(tag);
+}
+
+let player = null;
+let ready = false;
+let isPlaying = false;
+let timer = null;
+
+function stopTimer() {
+  if (timer) {
+    clearInterval(timer);
+    timer = null;
+  }
+}
+
+function updateProgress() {
+  if (!player || !ready) return;
+  let t = 0;
+  try { t = player.getCurrentTime() || 0; } catch (e) { return; }
+  const elapsed = Math.max(0, Math.min(duration, t - startSec));
+  curTimeEl.textContent = fmt(elapsed);
+  progressFill.style.width = ((elapsed / duration) * 100).toFixed(1) + "%";
+  if (t >= endSec) {
+    player.pauseVideo();
+    player.seekTo(startSec, true);
+    isPlaying = false;
+    stopTimer();
+    playBtn.textContent = "▶";
+    playBtn.classList.remove("playing");
+    statusText.textContent = "Koniec fragmentu — odwróć kartę lub puść jeszcze raz!";
+    progressFill.style.width = "100%";
+    curTimeEl.textContent = fmt(duration);
+  }
+}
+
+function startClipFrom(sec) {
+  if (!player || !ready) return;
+  errorBox.style.display = "none";
+  player.seekTo(sec, true);
+  player.playVideo();
+}
+
+window.onYouTubeIframeAPIReady = function () {
+  player = new YT.Player("yt-player", {
+    width: "240",
+    height: "180",
+    videoId: videoId,
+    playerVars: {
+      autoplay: 0,
+      controls: 0,
+      disablekb: 1,
+      fs: 0,
+      modestbranding: 1,
+      rel: 0,
+      playsinline: 1,
+      start: startSec,
+      end: endSec
+    },
+    events: {
+      onReady: function () {
+        ready = true;
+        playBtn.disabled = false;
+        restartBtn.disabled = false;
+        statusText.textContent = "Gotowe! Kliknij ▶ żeby puścić fragment.";
+      },
+      onStateChange: function (e) {
+        if (e.data === YT.PlayerState.PLAYING) {
+          isPlaying = true;
+          playBtn.textContent = "❚❚";
+          playBtn.classList.add("playing");
+          statusText.textContent = "Gra fragment…";
+          stopTimer();
+          timer = setInterval(updateProgress, 200);
+        } else if (e.data === YT.PlayerState.PAUSED) {
+          isPlaying = false;
+          playBtn.textContent = "▶";
+          playBtn.classList.remove("playing");
+          stopTimer();
+          if (statusText.textContent === "Gra fragment…") {
+            statusText.textContent = "Pauza";
+          }
+        } else if (e.data === YT.PlayerState.ENDED) {
+          isPlaying = false;
+          playBtn.textContent = "▶";
+          playBtn.classList.remove("playing");
+          stopTimer();
+          progressFill.style.width = "100%";
+          curTimeEl.textContent = fmt(duration);
+          statusText.textContent = "Koniec fragmentu — odwróć kartę lub puść jeszcze raz!";
+        }
+      },
+      onError: function (e) {
+        isPlaying = false;
+        playBtn.textContent = "▶";
+        playBtn.classList.remove("playing");
+        stopTimer();
+        statusText.textContent = "Nie udało się odtworzyć w tle.";
+        const ytUrl = "https://www.youtube.com/watch?v=" + encodeURIComponent(videoId) + "&t=" + startSec + "s";
+        errorBox.style.display = "block";
+        errorBox.innerHTML =
+          "Ten film na YouTube ma zablokowane osadzanie (kod " + e.data + "). " +
+          'Możesz otworzyć go bezpośrednio: <a href="' + ytUrl + '" target="_blank" rel="noopener">Otwórz na YouTube od ' + fmt(startSec) + '</a> ' +
+          "(uwaga: na ekranie będzie widać tytuł!).";
+      }
+    }
+  });
+};
+
+playBtn.addEventListener("click", function () {
+  if (!player || !ready) return;
+  if (isPlaying) {
+    player.pauseVideo();
+  } else {
+    let t = startSec;
+    try { t = player.getCurrentTime(); } catch (e) {}
+    if (t < startSec || t >= endSec - 0.5) {
+      progressFill.style.width = "0%";
+      curTimeEl.textContent = "0:00";
+      startClipFrom(startSec);
+    } else {
+      player.playVideo();
+    }
+  }
+});
+
+restartBtn.addEventListener("click", function () {
+  if (!player || !ready) return;
+  progressFill.style.width = "0%";
+  curTimeEl.textContent = "0:00";
+  startClipFrom(startSec);
+});
+</script>
+</body>
+</html>
