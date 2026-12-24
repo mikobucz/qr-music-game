@@ -113,24 +113,42 @@
   }
   .actions {
     display: flex;
+    flex-direction: column;
     gap: 10px;
-    justify-content: center;
-    flex-wrap: wrap;
+    align-items: stretch;
   }
+  .scan-btn {
+    border: none;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2));
+    color: #fff;
+    padding: 14px 18px;
+    border-radius: 14px;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 10px 24px rgba(225, 29, 72, 0.3);
+  }
+  .scan-btn.secondary {
+    background: rgba(255,255,255,0.09);
+    border: 1px solid rgba(255,255,255,0.16);
+    box-shadow: none;
+  }
+  .scan-btn:active { transform: scale(0.98); }
   .sec-btn {
     border: 1px solid var(--border);
     background: rgba(255,255,255,0.05);
     color: var(--text);
-    padding: 11px 16px;
+    padding: 12px 16px;
     border-radius: 12px;
     font-size: 14px;
     font-weight: 600;
     cursor: pointer;
     text-decoration: none;
   }
-  .sec-btn:active { transform: scale(0.97); }
+  .sec-btn:disabled { opacity: 0.45; cursor: default; }
+  .sec-btn:active { transform: scale(0.98); }
   .hint {
-    margin-top: 22px;
+    margin-top: 20px;
     font-size: 12px;
     color: #6f7590;
     line-height: 1.45;
@@ -150,6 +168,62 @@
     color: #fff;
     font-weight: 700;
   }
+  .hidden { display: none !important; }
+
+  /* Fullscreen QR scanner overlay */
+  .scanner-modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(8, 9, 14, 0.96);
+    z-index: 50;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    gap: 16px;
+  }
+  .scanner-frame {
+    position: relative;
+    width: min(86vw, 340px);
+    height: min(86vw, 340px);
+    border-radius: 24px;
+    overflow: hidden;
+    background: #000;
+    border: 2px solid rgba(255,255,255,0.22);
+    box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+  }
+  .scanner-frame video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .scanner-reticle {
+    position: absolute;
+    inset: 16%;
+    border: 3px solid rgba(255,255,255,0.85);
+    border-radius: 18px;
+    box-shadow: 0 0 0 9999px rgba(0,0,0,0.28);
+    pointer-events: none;
+  }
+  .scanner-msg {
+    font-size: 14px;
+    color: #e4e4e7;
+    text-align: center;
+    max-width: 320px;
+    min-height: 20px;
+  }
+  .scanner-close {
+    border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.08);
+    color: #fff;
+    padding: 12px 24px;
+    border-radius: 12px;
+    font-size: 15px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
   /* Hidden YouTube player kept rendered (non-zero size) so mobile browsers allow playback without leaking title/cover */
   #yt-cover {
     position: fixed;
@@ -168,28 +242,40 @@
 <div class="wrap">
   <div class="badge" id="cardBadge">HITSTER PLAYER</div>
   <h1 id="headline">Zgadnij utwór!</h1>
-  <p class="sub" id="statusText">Ładowanie odtwarzacza…</p>
+  <p class="sub" id="statusText">Ładowanie…</p>
 
-  <button class="play-btn" id="playBtn" disabled aria-label="Odtwórz lub zatrzymaj">▶</button>
+  <div id="playerArea">
+    <button class="play-btn" id="playBtn" disabled aria-label="Odtwórz lub zatrzymaj">▶</button>
 
-  <div class="progress-track">
-    <div class="progress-fill" id="progressFill"></div>
-  </div>
-  <div class="times">
-    <span id="curTime">0:00</span>
-    <span id="totTime">0:30</span>
+    <div class="progress-track">
+      <div class="progress-fill" id="progressFill"></div>
+    </div>
+    <div class="times">
+      <span id="curTime">0:00</span>
+      <span id="totTime">0:30</span>
+    </div>
   </div>
 
   <div class="actions">
-    <button class="sec-btn" id="restartBtn" disabled>↻ Od początku fragmentu</button>
+    <button class="sec-btn hidden" id="restartBtn" disabled>↻ Od początku fragmentu</button>
+    <button class="scan-btn" id="scanBtn">📷 Skanuj kartę</button>
   </div>
 
   <div class="error-box" id="errorBox"></div>
 
   <div class="hint" id="hintText">
     Bez spoilerów — tytuł i rok są ukryte.<br>
-    Następną kartę zeskanuj zwykłym aparatem w telefonie.
+    Możesz też skanować zwykłym aparatem w telefonie.
   </div>
+</div>
+
+<div class="scanner-modal hidden" id="scannerModal">
+  <div class="scanner-frame">
+    <video id="scannerVideo" playsinline muted autoplay></video>
+    <div class="scanner-reticle"></div>
+  </div>
+  <div class="scanner-msg" id="scannerMsg">Skieruj aparat na kod QR karty…</div>
+  <button class="scanner-close" id="scannerClose">Zamknij</button>
 </div>
 
 <div id="yt-cover"><div id="yt-player"></div></div>
@@ -206,8 +292,10 @@ const cardId = (params.get("id") || "").trim();
 const cardBadge = document.getElementById("cardBadge");
 const headline = document.getElementById("headline");
 const statusText = document.getElementById("statusText");
+const playerArea = document.getElementById("playerArea");
 const playBtn = document.getElementById("playBtn");
 const restartBtn = document.getElementById("restartBtn");
+const scanBtn = document.getElementById("scanBtn");
 const progressFill = document.getElementById("progressFill");
 const curTimeEl = document.getElementById("curTime");
 const totTimeEl = document.getElementById("totTime");
@@ -227,9 +315,15 @@ function fmt(sec) {
 totTimeEl.textContent = fmt(duration);
 
 if (!videoId) {
-  headline.textContent = "Brak linku karty";
-  statusText.textContent = "Zeskanuj kod QR karty, żeby uruchomić utwór.";
+  playerArea.classList.add("hidden");
+  headline.textContent = "Zeskanuj kartę";
+  statusText.textContent = "Kliknij przycisk poniżej i nakieruj aparat na kod QR.";
+  scanBtn.textContent = "📷 Skanuj kartę";
 } else {
+  restartBtn.classList.remove("hidden");
+  scanBtn.textContent = "📷 Skanuj następną kartę";
+  scanBtn.classList.add("secondary");
+  statusText.textContent = "Ładowanie odtwarzacza…";
   const tag = document.createElement("script");
   tag.src = "https://www.youtube.com/iframe_api";
   document.head.appendChild(tag);
@@ -261,7 +355,7 @@ function updateProgress() {
     stopTimer();
     playBtn.textContent = "▶";
     playBtn.classList.remove("playing");
-    statusText.textContent = "Koniec fragmentu — odwróć kartę lub puść jeszcze raz!";
+    statusText.textContent = "Koniec fragmentu — odwróć kartę lub skanuj kolejną!";
     progressFill.style.width = "100%";
     curTimeEl.textContent = fmt(duration);
   }
@@ -275,6 +369,7 @@ function startClipFrom(sec) {
 }
 
 window.onYouTubeIframeAPIReady = function () {
+  if (!videoId) return;
   player = new YT.Player("yt-player", {
     width: "240",
     height: "180",
@@ -320,7 +415,7 @@ window.onYouTubeIframeAPIReady = function () {
           stopTimer();
           progressFill.style.width = "100%";
           curTimeEl.textContent = fmt(duration);
-          statusText.textContent = "Koniec fragmentu — odwróć kartę lub puść jeszcze raz!";
+          statusText.textContent = "Koniec fragmentu — odwróć kartę lub skanuj kolejną!";
         }
       },
       onError: function (e) {
@@ -363,6 +458,142 @@ restartBtn.addEventListener("click", function () {
   curTimeEl.textContent = "0:00";
   startClipFrom(startSec);
 });
+
+// ---- Built-in QR scanner (BarcodeDetector + jsQR fallback for iOS Safari) ----
+const scannerModal = document.getElementById("scannerModal");
+const scannerVideo = document.getElementById("scannerVideo");
+const scannerMsg = document.getElementById("scannerMsg");
+const scannerClose = document.getElementById("scannerClose");
+
+let scanStream = null;
+let scanRaf = null;
+let detector = null;
+let scanCanvas = null;
+let scanCtx = null;
+let jsQrPromise = null;
+
+function loadJsQr() {
+  if (window.jsQR) return Promise.resolve(window.jsQR);
+  if (jsQrPromise) return jsQrPromise;
+  jsQrPromise = new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js";
+    s.onload = () => resolve(window.jsQR);
+    s.onerror = () => reject(new Error("Nie udało się załadować skanera QR."));
+    document.head.appendChild(s);
+  });
+  return jsQrPromise;
+}
+
+function stopScanner() {
+  if (scanRaf) {
+    cancelAnimationFrame(scanRaf);
+    scanRaf = null;
+  }
+  if (scanStream) {
+    scanStream.getTracks().forEach(t => t.stop());
+    scanStream = null;
+  }
+  scannerVideo.srcObject = null;
+  scannerModal.classList.add("hidden");
+}
+
+function handleScannedText(raw) {
+  if (!raw) return;
+  const text = raw.trim();
+  stopScanner();
+  if (/^https?:\/\//i.test(text)) {
+    window.location.href = text;
+    return;
+  }
+  scannerModal.classList.remove("hidden");
+  scannerMsg.textContent = "To nie jest link karty: " + text.slice(0, 60);
+}
+
+async function openScanner() {
+  if (player && ready && isPlaying) {
+    try { player.pauseVideo(); } catch (e) {}
+  }
+  scannerModal.classList.remove("hidden");
+  scannerMsg.textContent = "Uruchamiam aparat…";
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    scannerMsg.textContent = "Ta przeglądarka nie udostępnia aparatu — użyj zwykłego aparatu w telefonie.";
+    return;
+  }
+
+  try {
+    scanStream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: "environment" } },
+      audio: false
+    });
+    scannerVideo.srcObject = scanStream;
+    await scannerVideo.play();
+  } catch (err) {
+    scannerMsg.textContent = "Brak dostępu do aparatu. Zezwól w przeglądarce i spróbuj ponownie.";
+    return;
+  }
+
+  if ("BarcodeDetector" in window) {
+    try {
+      detector = new BarcodeDetector({ formats: ["qr_code"] });
+    } catch (e) {
+      detector = null;
+    }
+  }
+
+  if (!detector) {
+    try {
+      await loadJsQr();
+    } catch (e) {
+      scannerMsg.textContent = "Nie udało się załadować skanera (sprawdź internet).";
+      return;
+    }
+    scanCanvas = document.createElement("canvas");
+    scanCtx = scanCanvas.getContext("2d", { willReadFrequently: true });
+  }
+
+  scannerMsg.textContent = "Skieruj aparat na kod QR karty…";
+
+  let busy = false;
+  async function tick() {
+    if (!scanStream) return;
+    if (!busy && scannerVideo.readyState >= 2) {
+      busy = true;
+      try {
+        if (detector) {
+          const codes = await detector.detect(scannerVideo);
+          if (codes && codes.length && codes[0].rawValue) {
+            handleScannedText(codes[0].rawValue);
+            return;
+          }
+        } else if (window.jsQR && scanCtx) {
+          const w = Math.min(scannerVideo.videoWidth, 640);
+          const h = Math.round(w * (scannerVideo.videoHeight / Math.max(1, scannerVideo.videoWidth)));
+          if (w > 0 && h > 0) {
+            scanCanvas.width = w;
+            scanCanvas.height = h;
+            scanCtx.drawImage(scannerVideo, 0, 0, w, h);
+            const img = scanCtx.getImageData(0, 0, w, h);
+            const code = window.jsQR(img.data, w, h, { inversionAttempts: "dontInvert" });
+            if (code && code.data) {
+              handleScannedText(code.data);
+              return;
+            }
+          }
+        }
+      } catch (e) {
+        // ignore frame errors
+      }
+      busy = false;
+    }
+    scanRaf = requestAnimationFrame(tick);
+  }
+  scanRaf = requestAnimationFrame(tick);
+}
+
+scanBtn.addEventListener("click", openScanner);
+scannerClose.addEventListener("click", stopScanner);
 </script>
 </body>
 </html>
