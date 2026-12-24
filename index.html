@@ -265,7 +265,8 @@
 
   <div class="hint" id="hintText">
     Bez spoilerów — tytuł i rok są ukryte.<br>
-    Możesz też skanować zwykłym aparatem w telefonie.
+    Możesz też skanować zwykłym aparatem w telefonie.<br>
+    <span id="metaLine" style="opacity:0.7;"></span>
   </div>
 </div>
 
@@ -329,11 +330,19 @@ if (!videoId) {
   document.head.appendChild(tag);
 }
 
+const metaLine = document.getElementById("metaLine");
+if (videoId) {
+  metaLine.textContent = "v3 • " + fmt(startSec) + "–" + fmt(endSec);
+} else {
+  metaLine.textContent = "v3";
+}
+
 let player = null;
 let ready = false;
 let isPlaying = false;
 let timer = null;
 let needsSeek = startSec > 0;
+let lastSeekAt = 0;
 let seekAttempts = 0;
 
 function stopTimer() {
@@ -348,23 +357,32 @@ function unmuteSafe() {
   try { player.setVolume(100); } catch (e) {}
 }
 
+function forceSeekIfNeeded(t) {
+  if (!needsSeek) return false;
+  if (t >= startSec - 1.5) {
+    needsSeek = false;
+    unmuteSafe();
+    statusText.textContent = "Gra fragment…";
+    return false;
+  }
+  const now = Date.now();
+  if (now - lastSeekAt >= 1500 && seekAttempts < 5) {
+    lastSeekAt = now;
+    seekAttempts++;
+    statusText.textContent = "Przewijam do " + fmt(startSec) + "…";
+    try { player.mute(); } catch (e) {}
+    try { player.seekTo(startSec, true); } catch (e) {}
+  }
+  return true;
+}
+
 function updateProgress() {
   if (!player || !ready) return;
   let t = 0;
   try { t = player.getCurrentTime() || 0; } catch (e) { return; }
 
-  // Mobile YouTube IFrame API sometimes ignores playerVars.start / initial seekTo
-  // and starts from 0:00. Keep muted and force-seek until we land at startSec.
-  if (needsSeek) {
-    if (t < startSec - 1.5 && seekAttempts < 12) {
-      seekAttempts++;
-      statusText.textContent = "Przewijam do fragmentu…";
-      try { player.seekTo(startSec, true); } catch (e) {}
-      return;
-    }
-    needsSeek = false;
-    unmuteSafe();
-    statusText.textContent = "Gra fragment…";
+  if (forceSeekIfNeeded(t)) {
+    return;
   }
 
   const elapsed = Math.max(0, Math.min(duration, t - startSec));
@@ -373,6 +391,7 @@ function updateProgress() {
   if (t >= endSec) {
     player.pauseVideo();
     needsSeek = startSec > 0;
+    lastSeekAt = 0;
     seekAttempts = 0;
     isPlaying = false;
     stopTimer();
@@ -388,10 +407,11 @@ function startClipFrom(sec) {
   if (!player || !ready) return;
   errorBox.style.display = "none";
   needsSeek = sec > 0;
+  lastSeekAt = 0;
   seekAttempts = 0;
   if (needsSeek) {
     try { player.mute(); } catch (e) {}
-    statusText.textContent = "Przewijam do fragmentu…";
+    statusText.textContent = "Przewijam do " + fmt(sec) + "…";
   } else {
     unmuteSafe();
   }
@@ -412,7 +432,6 @@ window.onYouTubeIframeAPIReady = function () {
   player = new YT.Player("yt-player", {
     width: "240",
     height: "180",
-    videoId: videoId,
     playerVars: {
       autoplay: 0,
       controls: 0,
@@ -429,16 +448,14 @@ window.onYouTubeIframeAPIReady = function () {
         ready = true;
         playBtn.disabled = false;
         restartBtn.disabled = false;
-        if (startSec > 0) {
-          try { player.mute(); } catch (e) {}
-          try {
-            player.cueVideoById({
-              videoId: videoId,
-              startSeconds: startSec,
-              endSeconds: endSec
-            });
-          } catch (e) {}
-        }
+        try {
+          if (startSec > 0) player.mute();
+          player.cueVideoById({
+            videoId: videoId,
+            startSeconds: startSec,
+            endSeconds: endSec
+          });
+        } catch (e) {}
         statusText.textContent = "Gotowe! Kliknij ▶ żeby puścić fragment.";
       },
       onStateChange: function (e) {
@@ -448,13 +465,7 @@ window.onYouTubeIframeAPIReady = function () {
           playBtn.classList.add("playing");
           let t = 0;
           try { t = player.getCurrentTime() || 0; } catch (err) {}
-          if (needsSeek && t < startSec - 1.5) {
-            try { player.mute(); } catch (err) {}
-            try { player.seekTo(startSec, true); } catch (err) {}
-            statusText.textContent = "Przewijam do fragmentu…";
-          } else {
-            needsSeek = false;
-            unmuteSafe();
+          if (!forceSeekIfNeeded(t)) {
             statusText.textContent = "Gra fragment…";
           }
           stopTimer();
@@ -474,6 +485,7 @@ window.onYouTubeIframeAPIReady = function () {
           stopTimer();
           unmuteSafe();
           needsSeek = startSec > 0;
+          lastSeekAt = 0;
           seekAttempts = 0;
           progressFill.style.width = "100%";
           curTimeEl.textContent = fmt(duration);
