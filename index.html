@@ -333,6 +333,8 @@ let player = null;
 let ready = false;
 let isPlaying = false;
 let timer = null;
+let needsSeek = startSec > 0;
+let seekAttempts = 0;
 
 function stopTimer() {
   if (timer) {
@@ -341,16 +343,37 @@ function stopTimer() {
   }
 }
 
+function unmuteSafe() {
+  try { player.unMute(); } catch (e) {}
+  try { player.setVolume(100); } catch (e) {}
+}
+
 function updateProgress() {
   if (!player || !ready) return;
   let t = 0;
   try { t = player.getCurrentTime() || 0; } catch (e) { return; }
+
+  // Mobile YouTube IFrame API sometimes ignores playerVars.start / initial seekTo
+  // and starts from 0:00. Keep muted and force-seek until we land at startSec.
+  if (needsSeek) {
+    if (t < startSec - 1.5 && seekAttempts < 12) {
+      seekAttempts++;
+      statusText.textContent = "Przewijam do fragmentu…";
+      try { player.seekTo(startSec, true); } catch (e) {}
+      return;
+    }
+    needsSeek = false;
+    unmuteSafe();
+    statusText.textContent = "Gra fragment…";
+  }
+
   const elapsed = Math.max(0, Math.min(duration, t - startSec));
   curTimeEl.textContent = fmt(elapsed);
   progressFill.style.width = ((elapsed / duration) * 100).toFixed(1) + "%";
   if (t >= endSec) {
     player.pauseVideo();
-    player.seekTo(startSec, true);
+    needsSeek = startSec > 0;
+    seekAttempts = 0;
     isPlaying = false;
     stopTimer();
     playBtn.textContent = "▶";
@@ -364,8 +387,24 @@ function updateProgress() {
 function startClipFrom(sec) {
   if (!player || !ready) return;
   errorBox.style.display = "none";
-  player.seekTo(sec, true);
-  player.playVideo();
+  needsSeek = sec > 0;
+  seekAttempts = 0;
+  if (needsSeek) {
+    try { player.mute(); } catch (e) {}
+    statusText.textContent = "Przewijam do fragmentu…";
+  } else {
+    unmuteSafe();
+  }
+  try {
+    player.loadVideoById({
+      videoId: videoId,
+      startSeconds: sec,
+      endSeconds: endSec
+    });
+  } catch (e) {
+    player.seekTo(sec, true);
+    player.playVideo();
+  }
 }
 
 window.onYouTubeIframeAPIReady = function () {
@@ -390,6 +429,16 @@ window.onYouTubeIframeAPIReady = function () {
         ready = true;
         playBtn.disabled = false;
         restartBtn.disabled = false;
+        if (startSec > 0) {
+          try { player.mute(); } catch (e) {}
+          try {
+            player.cueVideoById({
+              videoId: videoId,
+              startSeconds: startSec,
+              endSeconds: endSec
+            });
+          } catch (e) {}
+        }
         statusText.textContent = "Gotowe! Kliknij ▶ żeby puścić fragment.";
       },
       onStateChange: function (e) {
@@ -397,7 +446,17 @@ window.onYouTubeIframeAPIReady = function () {
           isPlaying = true;
           playBtn.textContent = "❚❚";
           playBtn.classList.add("playing");
-          statusText.textContent = "Gra fragment…";
+          let t = 0;
+          try { t = player.getCurrentTime() || 0; } catch (err) {}
+          if (needsSeek && t < startSec - 1.5) {
+            try { player.mute(); } catch (err) {}
+            try { player.seekTo(startSec, true); } catch (err) {}
+            statusText.textContent = "Przewijam do fragmentu…";
+          } else {
+            needsSeek = false;
+            unmuteSafe();
+            statusText.textContent = "Gra fragment…";
+          }
           stopTimer();
           timer = setInterval(updateProgress, 200);
         } else if (e.data === YT.PlayerState.PAUSED) {
@@ -413,6 +472,9 @@ window.onYouTubeIframeAPIReady = function () {
           playBtn.textContent = "▶";
           playBtn.classList.remove("playing");
           stopTimer();
+          unmuteSafe();
+          needsSeek = startSec > 0;
+          seekAttempts = 0;
           progressFill.style.width = "100%";
           curTimeEl.textContent = fmt(duration);
           statusText.textContent = "Koniec fragmentu — odwróć kartę lub skanuj kolejną!";
@@ -423,6 +485,7 @@ window.onYouTubeIframeAPIReady = function () {
         playBtn.textContent = "▶";
         playBtn.classList.remove("playing");
         stopTimer();
+        unmuteSafe();
         statusText.textContent = "Nie udało się odtworzyć w tle.";
         const ytUrl = "https://www.youtube.com/watch?v=" + encodeURIComponent(videoId) + "&t=" + startSec + "s";
         errorBox.style.display = "block";
